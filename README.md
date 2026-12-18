@@ -109,6 +109,7 @@ Proof idea (incremental): cut the winning batch after its last invalid signature
 | `verifyScriptPath_of_mem` | Every leaf of the committed script tree passes the root-equality check (no key-path / tweak). |
 | `mem_of_verifyScriptPath` | **Only committed scripts can be spent**: with collision-free hashes, any leaf passing the root-equality check is a leaf of the committed tree. |
 | `mem_or_extract_of_verifyScriptPath` | **Binding as a reduction**: with no hash or length hypotheses, any leaf passing the root-equality check is a leaf of the committed tree, or `findCollision` returns an explicit hash collision built from the tree and the spend. Any tree shape, any depth. |
+| `P2MRBytes.p2mr_bytes_mem_or_sha256_collision` | **Byte-level reduction to SHA-256**: over BIP-341/360 tagged `TapLeaf`/`TapBranch` hashes with `sha256` as a parameter, 32-byte outputs, and 32-byte path siblings, any passing spend is a committed leaf, or `toSha256` returns explicit inputs `x ≠ y` with `sha256 x = sha256 y`. |
 | `verifyScriptPath_root_eq` | A successful check means the committed root equals the recomputed Merkle root. |
 
 ### BIP327: MuSig2 — `Taproot/MuSig2.lean`
@@ -215,6 +216,7 @@ Taproot/
   BIP340Batch.lean    batch verification soundness with hash-derived coefficients (ROM)
   BIP341.lean         Taproot: key tweaking, key path, script trees
   P2MR.lean           P2MR: Merkle-root script-path commitment (no key-path)
+  P2MRBytes.lean      P2MR over byte-exact tagged hashes: reduction to a SHA-256 collision
   DLC.lean            oracle attestations, Schnorr adaptor signatures, outcome binding,
                       script-path settlement
   DLCNumeric.lean     numeric outcomes: digit-prefix CET decomposition and settlement

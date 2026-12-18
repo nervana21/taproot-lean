@@ -12,8 +12,9 @@ Hashes stay abstract (`leafHash` / `branch`) and trees may have any shape and
 unequal leaf depths. Binding is stated first as a reduction with a computable
 extractor and zero hash or length hypotheses. Every spend that passes the root
 check is either a committed leaf with its path, or `findCollision` builds an
-explicit collision witness from the tree and the spend. Byte encodings and PQ
-leaf verification are out of scope.
+explicit collision witness from the tree and the spend. Byte exact tagged
+hashes and the reduction down to raw SHA-256 live in `Taproot.P2MRBytes`. PQ
+leaf verification is out of scope.
 
 ```lean
 #eval findCollision id (fun a b => 10 * a + b + 100) (.node (.leaf 1) (.leaf 2)) 1 [2]
