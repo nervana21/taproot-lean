@@ -108,6 +108,7 @@ Proof idea (incremental): cut the winning batch after its last invalid signature
 |---|---|
 | `verifyScriptPath_of_mem` | Every leaf of the committed script tree passes the root-equality check (no key-path / tweak). |
 | `mem_of_verifyScriptPath` | **Only committed scripts can be spent**: with collision-free hashes, any leaf passing the root-equality check is a leaf of the committed tree. |
+| `mem_or_extract_of_verifyScriptPath` | **Binding as a reduction**: with no hash or length hypotheses, any leaf passing the root-equality check is a leaf of the committed tree, or `findCollision` returns an explicit hash collision built from the tree and the spend. Any tree shape, any depth. |
 | `verifyScriptPath_root_eq` | A successful check means the committed root equals the recomputed Merkle root. |
 
 ### BIP327: MuSig2 — `Taproot/MuSig2.lean`
