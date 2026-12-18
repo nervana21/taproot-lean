@@ -3,6 +3,7 @@ import Taproot.BIP340Props
 import Taproot.BIP340Security
 import Taproot.BIP340Batch
 import Taproot.DLCNumeric
+import Taproot.P2MR
 import Taproot.BIP350
 import Taproot.BIP340Vectors
 import Taproot.BIP350Vectors
@@ -44,6 +45,15 @@ theorem secp256k1_taproot_scriptPath {L T : Type*} [LinearOrder T] (leafHash : L
     (hmem : (l, path) ∈ t.paths leafHash branch) :
     verifyScriptPath secp256k1 leafHash branch tweak q parity p l path = true :=
   verifyScriptPath_of_mem secp256k1 leafHash branch tweak t hQ hmem
+
+/-- P2MR script path: every leaf of the committed script tree passes the
+root-equality check with its Merkle path (no key-path / tweak). -/
+theorem secp256k1_p2mr_scriptPath {L T : Type*} [LinearOrder T] [DecidableEq T]
+    (leafHash : L → T) (branch : T → T → T) (t : ScriptTree L)
+    {l : L} {path : List T}
+    (hmem : (l, path) ∈ t.paths leafHash branch) :
+    P2MR.verifyScriptPath leafHash branch (t.root leafHash branch) l path = true :=
+  P2MR.verifyScriptPath_of_mem leafHash branch t hmem
 
 /-- DLC: Schnorr adaptor soundness. Any pre-signature that passed pre-verification
 completes to a valid BIP340 signature once `t` with `t·G = T` is known. -/
@@ -166,6 +176,17 @@ theorem secp256k1_taproot_scriptPath_binding {L T : Type*} [LinearOrder T] (leaf
     (l, path) ∈ t.paths leafHash branch :=
   mem_of_verifyScriptPath secp256k1 tweak t htweak hleaf hbranch hsep hQ hv
 
+/-- P2MR script-path binding: with collision-free hashes, only leaves of the
+committed script tree pass the root-equality check. -/
+theorem secp256k1_p2mr_scriptPath_binding {L T : Type*} [LinearOrder T] [DecidableEq T]
+    (leafHash : L → T) (branch : T → T → T) (t : ScriptTree L)
+    (hleaf : Function.Injective leafHash)
+    (hbranch : ∀ a b c d, branch a b = branch c d → a = c ∧ b = d)
+    (hsep : ∀ l a b, leafHash l ≠ branch a b) {l : L} {path : List T}
+    (hv : P2MR.verifyScriptPath leafHash branch (t.root leafHash branch) l path = true) :
+    (l, path) ∈ t.paths leafHash branch :=
+  P2MR.mem_of_verifyScriptPath leafHash branch hleaf hbranch hsep t hv
+
 /-- DLC outcome binding: the attestation of one outcome does not complete the
 CET adaptor signature of another. -/
 theorem secp256k1_dlc_wrong_outcome {osk : ZMod n} {opk r pk : F} {m m' msg : M} {S : Point}
@@ -227,6 +248,7 @@ end Taproot
 #print axioms Taproot.secp256k1_schnorr_correct
 #print axioms Taproot.secp256k1_taproot_keyPath
 #print axioms Taproot.secp256k1_taproot_scriptPath
+#print axioms Taproot.secp256k1_p2mr_scriptPath
 #print axioms Taproot.secp256k1_dlc_settle
 #print axioms Taproot.secp256k1_adaptor_extract
 #print axioms Taproot.secp256k1_oracle_nonce_reuse
@@ -237,6 +259,7 @@ end Taproot
 #print axioms Taproot.secp256k1_schnorr_unique
 #print axioms Taproot.secp256k1_schnorr_extract
 #print axioms Taproot.secp256k1_taproot_scriptPath_binding
+#print axioms Taproot.secp256k1_p2mr_scriptPath_binding
 #print axioms Taproot.secp256k1_dlc_wrong_outcome
 #print axioms Taproot.DLC.Numeric.numeric_settle
 #print axioms Taproot.BIP340.batchVerify_sound

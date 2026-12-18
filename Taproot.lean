@@ -6,6 +6,7 @@ import Taproot.BIP340Props
 import Taproot.BIP340Security
 import Taproot.BIP340Batch
 import Taproot.BIP341
+import Taproot.P2MR
 import Taproot.Secp256k1
 import Taproot.DLC
 import Taproot.DLCNumeric

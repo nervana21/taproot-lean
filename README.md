@@ -102,6 +102,13 @@ Proof idea (incremental): cut the winning batch after its last invalid signature
 | `mem_of_verifyScriptPath` | **Only committed scripts can be spent**: with collision-free hashes (including `TapTweak`), any leaf passing the control-block check is a leaf of the committed tree. |
 | `verifyScriptPath_of_none` | A key-path-only output (no script tree) has no valid script-path spend. |
 
+### P2MR: Merkle-root script path — `Taproot/P2MR.lean`
+| Theorem | Statement |
+|---|---|
+| `verifyScriptPath_of_mem` | Every leaf of the committed script tree passes the root-equality check (no key-path / tweak). |
+| `mem_of_verifyScriptPath` | **Only committed scripts can be spent**: with collision-free hashes, any leaf passing the root-equality check is a leaf of the committed tree. |
+| `verifyScriptPath_root_eq` | A successful check means the committed root equals the recomputed Merkle root. |
+
 ### BIP327: MuSig2 — `Taproot/MuSig2.lean`
 | Theorem | Statement |
 |---|---|
@@ -205,6 +212,7 @@ Taproot/
   BIP340Security.lean EUF-CMA unforgeability in the random oracle model (via VCVio)
   BIP340Batch.lean    batch verification soundness with hash-derived coefficients (ROM)
   BIP341.lean         Taproot: key tweaking, key path, script trees
+  P2MR.lean           P2MR: Merkle-root script-path commitment (no key-path)
   DLC.lean            oracle attestations, Schnorr adaptor signatures, outcome binding,
                       script-path settlement
   DLCNumeric.lean     numeric outcomes: digit-prefix CET decomposition and settlement
