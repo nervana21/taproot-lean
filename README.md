@@ -99,6 +99,7 @@ Proof idea (incremental): cut the winning batch after its last invalid signature
 | `computeRoot_of_mem` | Recomputing the Merkle root from any leaf and its path gives the script tree's root. |
 | `verifyScriptPath_of_mem` | Every leaf of the committed script tree passes BIP341's control-block check (script-path spending). |
 | `mem_of_computeRoot` | **Merkle binding**: with collision-free `TapLeaf`/`TapBranch` hashes, a leaf and path that recompute a tree's root are one of its leaves with its own path. |
+| `mem_or_extract_of_computeRoot` | **Merkle binding as a reduction**: with no hash hypotheses, a leaf and path that recompute a tree's root are one of its leaves, or the computable `findCollision` returns an explicit `TapLeaf`/`TapBranch` collision built from the tree and the path. |
 | `mem_of_verifyScriptPath` | **Only committed scripts can be spent**: with collision-free hashes (including `TapTweak`), any leaf passing the control-block check is a leaf of the committed tree. |
 | `verifyScriptPath_of_none` | A key-path-only output (no script tree) has no valid script-path spend. |
 

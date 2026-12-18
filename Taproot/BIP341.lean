@@ -170,7 +170,11 @@ The converse of `verifyScriptPath_of_mem`, assuming the hashes have no
 collisions: `hash_TapLeaf` is injective, `hash_TapBranch` is injective on
 pairs, the two never collide with each other (they use different tags), and
 `hash_TapTweak(p ‖ ·)` is injective. Contrapositively, spending a script that
-is not in the committed tree requires finding a hash collision. -/
+is not in the committed tree requires finding a hash collision.
+
+`findCollision` makes that contrapositive constructive. From a non-member
+`(l, path)` that recomputes the root, it builds an explicit `CollisionWitness`
+out of the tree's leaves and subtree roots and the spend's own path. -/
 
 section Binding
 
@@ -194,6 +198,201 @@ theorem computeRoot_concat (l : L) (path : List T) (b : T) :
       tapBranch branch (computeRoot leafHash branch l path) b := by
   simp [computeRoot, List.foldl_append]
 
+/-- `(a, b)` ordered so the smaller element comes first, matching `tapBranch`. -/
+def sortedPair (a b : T) : T × T :=
+  if a ≤ b then (a, b) else (b, a)
+
+theorem tapBranch_eq_branch_sortedPair (a b : T) :
+    tapBranch branch a b = branch (sortedPair a b).1 (sortedPair a b).2 := by
+  unfold tapBranch sortedPair; split_ifs <;> rfl
+
+theorem sortedPair_eq_iff (a b c d : T) :
+    sortedPair a b = sortedPair c d ↔ (a = c ∧ b = d) ∨ (a = d ∧ b = c) := by
+  unfold sortedPair
+  constructor
+  · split_ifs <;> rintro ⟨rfl, rfl⟩
+    · exact Or.inl ⟨rfl, rfl⟩
+    · exact Or.inr ⟨rfl, rfl⟩
+    · exact Or.inr ⟨rfl, rfl⟩
+    · exact Or.inl ⟨rfl, rfl⟩
+  · rintro (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩)
+    · rfl
+    · rcases lt_trichotomy a b with h | rfl | h
+      · simp [h.le, not_le.mpr h]
+      · rfl
+      · simp [h.le, not_le.mpr h]
+
+/-- Explicit collision witness between two leaves, two branch pairs, or a leaf and a branch. -/
+inductive CollisionWitness (L T : Type*)
+  | leaf (l l' : L)
+  | node (a b c d : T)
+  | sep (l : L) (a b : T)
+  deriving DecidableEq, Repr
+
+omit [LinearOrder T] in
+/-- `w` exhibits distinct inputs with equal hash output, or equal outputs
+between a leaf and a branch. -/
+def CollisionWitness.IsCollision (leafHash : L → T) (branch : T → T → T) :
+    CollisionWitness L T → Prop
+  | .leaf l l'    => l ≠ l' ∧ leafHash l = leafHash l'
+  | .node a b c d => (a, b) ≠ (c, d) ∧ branch a b = branch c d
+  | .sep l a b    => leafHash l = branch a b
+
+omit [LinearOrder T] in
+instance CollisionWitness.instDecidableIsCollision [DecidableEq L] [DecidableEq T]
+    (leafHash : L → T) (branch : T → T → T) (w : CollisionWitness L T) :
+    Decidable (w.IsCollision leafHash branch) := by
+  cases w <;> unfold CollisionWitness.IsCollision <;> infer_instance
+
+omit [LinearOrder T] in
+/-- Emit `some w` only when `w` is a verified collision. -/
+def CollisionWitness.guard [DecidableEq L] [DecidableEq T]
+    (leafHash : L → T) (branch : T → T → T) (w : CollisionWitness L T) :
+    Option (CollisionWitness L T) :=
+  if w.IsCollision leafHash branch then some w else none
+
+omit [LinearOrder T] in
+theorem CollisionWitness.guard_eq_some [DecidableEq L] [DecidableEq T]
+    {w w' : CollisionWitness L T}
+    (h : w.guard leafHash branch = some w') :
+    w' = w ∧ w.IsCollision leafHash branch := by
+  unfold guard at h
+  split_ifs at h with hc
+  exact ⟨(Option.some.inj h).symm, hc⟩
+
+omit [LinearOrder T] in
+theorem CollisionWitness.guard_isSome [DecidableEq L] [DecidableEq T]
+    {w : CollisionWitness L T} (hc : w.IsCollision leafHash branch) :
+    (w.guard leafHash branch).isSome = true := by
+  simp [guard, hc]
+
+omit [LinearOrder T] in
+theorem CollisionWitness.not_isCollision
+    (hleaf : Function.Injective leafHash)
+    (hbranch : ∀ a b c d, branch a b = branch c d → a = c ∧ b = d)
+    (hsep : ∀ l a b, leafHash l ≠ branch a b)
+    (w : CollisionWitness L T) : ¬ w.IsCollision leafHash branch := by
+  cases w with
+  | leaf l l' => rintro ⟨hne, heq⟩; exact hne (hleaf heq)
+  | node a b c d =>
+    rintro ⟨hne, heq⟩
+    obtain ⟨rfl, rfl⟩ := hbranch a b c d heq
+    exact hne rfl
+  | sep l a b => exact hsep l a b
+
+/-- Walk `t` against `(l, path)` and extract an explicit collision witness
+built from leaves and subtree roots of `t` and `computeRoot` prefixes of `path`
+whenever `(l, path)` recomputes `t.root` without belonging to `t.paths`. -/
+def findCollision [DecidableEq L] (leafHash : L → T) (branch : T → T → T) :
+    ScriptTree L → L → List T → Option (CollisionWitness L T)
+  | .leaf l', l, path =>
+    match path with
+    | [] => CollisionWitness.guard leafHash branch (.leaf l l')
+    | d :: ds =>
+      let rest := (d :: ds).dropLast
+      let c := (d :: ds).getLast (List.cons_ne_nil d ds)
+      let p := sortedPair (computeRoot leafHash branch l rest) c
+      CollisionWitness.guard leafHash branch (.sep l' p.1 p.2)
+  | .node a b, l, path =>
+    match path with
+    | [] =>
+      let p := sortedPair (a.root leafHash branch) (b.root leafHash branch)
+      CollisionWitness.guard leafHash branch (.sep l p.1 p.2)
+    | d :: ds =>
+      let rest := (d :: ds).dropLast
+      let c := (d :: ds).getLast (List.cons_ne_nil d ds)
+      let x := computeRoot leafHash branch l rest
+      if x = a.root leafHash branch ∧ c = b.root leafHash branch then
+        findCollision leafHash branch a l rest
+      else if x = b.root leafHash branch ∧ c = a.root leafHash branch then
+        findCollision leafHash branch b l rest
+      else
+        let p₁ := sortedPair x c
+        let p₂ := sortedPair (a.root leafHash branch) (b.root leafHash branch)
+        CollisionWitness.guard leafHash branch (.node p₁.1 p₁.2 p₂.1 p₂.2)
+
+/-- Extractor soundness. Any witness returned by `findCollision` is a genuine collision. -/
+theorem findCollision_sound [DecidableEq L] (t : ScriptTree L) {l : L} {path : List T}
+    {w : CollisionWitness L T}
+    (h : findCollision leafHash branch t l path = some w) :
+    w.IsCollision leafHash branch := by
+  induction t generalizing path with
+  | leaf l' =>
+    unfold findCollision at h
+    split at h <;>
+      · obtain ⟨rfl, hc⟩ := CollisionWitness.guard_eq_some h; exact hc
+  | node a b iha ihb =>
+    unfold findCollision at h
+    split at h
+    · obtain ⟨rfl, hc⟩ := CollisionWitness.guard_eq_some h; exact hc
+    · dsimp only at h
+      split_ifs at h
+      · exact iha h
+      · exact ihb h
+      · obtain ⟨rfl, hc⟩ := CollisionWitness.guard_eq_some h; exact hc
+
+/-- Extractor completeness. If `(l, path)` recomputes `t.root` and is not in
+`t.paths`, `findCollision` returns `some` witness. -/
+theorem findCollision_complete [DecidableEq L] (t : ScriptTree L) {l : L} {path : List T}
+    (hroot : computeRoot leafHash branch l path = t.root leafHash branch)
+    (hmem : (l, path) ∉ t.paths leafHash branch) :
+    (findCollision leafHash branch t l path).isSome = true := by
+  induction t generalizing path with
+  | leaf l' =>
+    cases path with
+    | nil =>
+      simp only [computeRoot, List.foldl_nil, ScriptTree.root] at hroot
+      simp only [ScriptTree.paths, List.mem_singleton, Prod.mk.injEq, and_true] at hmem
+      exact CollisionWitness.guard_isSome ⟨hmem, hroot⟩
+    | cons d ds =>
+      have hcat := List.dropLast_append_getLast (List.cons_ne_nil d ds)
+      rw [← hcat, computeRoot_concat, ScriptTree.root, tapBranch_eq_branch_sortedPair] at hroot
+      exact CollisionWitness.guard_isSome hroot.symm
+  | node a b iha ihb =>
+    cases path with
+    | nil =>
+      simp only [computeRoot, List.foldl_nil, ScriptTree.root,
+        tapBranch_eq_branch_sortedPair] at hroot
+      exact CollisionWitness.guard_isSome hroot
+    | cons d ds =>
+      simp only [findCollision]
+      have hcat := List.dropLast_append_getLast (List.cons_ne_nil d ds)
+      rw [← hcat] at hroot hmem
+      rw [computeRoot_concat, ScriptTree.root] at hroot
+      simp only [ScriptTree.paths, List.mem_append, List.mem_map, Prod.mk.injEq,
+        not_or, not_exists, not_and] at hmem
+      split_ifs with ha hb
+      · apply iha ha.1
+        intro hm
+        exact hmem.1 (l, (d :: ds).dropLast) hm rfl (by simp [ha.2])
+      · apply ihb hb.1
+        intro hm
+        exact hmem.2 (l, (d :: ds).dropLast) hm rfl (by simp [hb.2])
+      · apply CollisionWitness.guard_isSome
+        refine ⟨?_, ?_⟩
+        · intro heq
+          have hsp : sortedPair (computeRoot leafHash branch l (d :: ds).dropLast)
+              ((d :: ds).getLast (List.cons_ne_nil d ds)) =
+              sortedPair (a.root leafHash branch) (b.root leafHash branch) :=
+            Prod.ext (Prod.mk.inj heq).1 (Prod.mk.inj heq).2
+          rcases (sortedPair_eq_iff _ _ _ _).mp hsp with h1 | h2
+          · exact ha h1
+          · exact hb h2
+        · simpa only [tapBranch_eq_branch_sortedPair] using hroot
+
+/-- Extractor form of Merkle binding. Any `(l, path)` that recomputes `t.root`
+either belongs to `t.paths`, or `findCollision` extracts an explicit hash
+collision witness from `t`, `l`, and `path`. -/
+theorem mem_or_extract_of_computeRoot [DecidableEq L] (t : ScriptTree L) {l : L} {path : List T}
+    (h : computeRoot leafHash branch l path = t.root leafHash branch) :
+    (l, path) ∈ t.paths leafHash branch ∨
+      ∃ w, findCollision leafHash branch t l path = some w ∧
+        w.IsCollision leafHash branch := by
+  by_cases hmem : (l, path) ∈ t.paths leafHash branch
+  · exact Or.inl hmem
+  · obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (findCollision_complete t h hmem)
+    exact Or.inr ⟨w, hw, findCollision_sound t hw⟩
+
 /-- **Merkle binding**: with collision-free hashes, a leaf and path that
 recompute the root of `t` are exactly one of `t`'s leaves with its path. -/
 theorem mem_of_computeRoot (hleaf : Function.Injective leafHash)
@@ -201,24 +400,67 @@ theorem mem_of_computeRoot (hleaf : Function.Injective leafHash)
     (hsep : ∀ l a b, leafHash l ≠ branch a b) (t : ScriptTree L) {l : L} {path : List T}
     (h : computeRoot leafHash branch l path = t.root leafHash branch) :
     (l, path) ∈ t.paths leafHash branch := by
-  have hsep' (l : L) (a b : T) : leafHash l ≠ tapBranch branch a b := by
-    unfold tapBranch; split_ifs <;> exact hsep _ _ _
+  classical
+  by_contra hmem
+  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (findCollision_complete t h hmem)
+  exact CollisionWitness.not_isCollision hleaf hbranch hsep w (findCollision_sound t hw)
+
+theorem ScriptTree.root_prop {P : T → Prop}
+    (hleaf : ∀ l, P (leafHash l)) (hbranch : ∀ x y, P (branch x y)) :
+    ∀ t : ScriptTree L, P (t.root leafHash branch)
+  | .leaf l => hleaf l
+  | .node a b => by
+    simp only [ScriptTree.root, tapBranch]
+    split_ifs <;> exact hbranch _ _
+
+theorem computeRoot_prop {P : T → Prop}
+    (hleaf : ∀ l, P (leafHash l)) (hbranch : ∀ x y, P (branch x y))
+    (l : L) (path : List T) :
+    P (computeRoot leafHash branch l path) := by
+  induction path using List.reverseRecOn with
+  | nil => exact hleaf l
+  | append_singleton rest c _ =>
+    rw [computeRoot_concat]
+    unfold tapBranch
+    split_ifs <;> exact hbranch _ _
+
+/-- Every `.node a b c d` witness returned by `findCollision` draws `a`, `b`, `c`, `d`
+from hash outputs and elements of `path`. -/
+theorem findCollision_node_prop [DecidableEq L] {P : T → Prop}
+    (hleaf : ∀ l, P (leafHash l)) (hbranch : ∀ x y, P (branch x y))
+    (t : ScriptTree L) {l : L} {path : List T}
+    (hpath : ∀ s ∈ path, P s) {a b c d : T}
+    (hw : findCollision leafHash branch t l path = some (.node a b c d)) :
+    P a ∧ P b ∧ P c ∧ P d := by
+  have hsp {u v : T} (hu : P u) (hv : P v) :
+      P (sortedPair u v).1 ∧ P (sortedPair u v).2 := by
+    unfold sortedPair
+    split_ifs
+    · exact ⟨hu, hv⟩
+    · exact ⟨hv, hu⟩
   induction t generalizing path with
   | leaf l' =>
-    rcases path.eq_nil_or_concat' with rfl | ⟨p, b, rfl⟩
-    · simp only [computeRoot, List.foldl_nil, ScriptTree.root] at h
-      simp [ScriptTree.paths, hleaf h]
-    · rw [computeRoot_concat, ScriptTree.root] at h
-      exact absurd h.symm (hsep' _ _ _)
-  | node a b iha ihb =>
-    rcases path.eq_nil_or_concat' with rfl | ⟨p, c, rfl⟩
-    · simp only [computeRoot, List.foldl_nil, ScriptTree.root] at h
-      exact absurd h (hsep' _ _ _)
-    · rw [computeRoot_concat, ScriptTree.root] at h
-      simp only [ScriptTree.paths, List.mem_append, List.mem_map, Prod.mk.injEq]
-      rcases tapBranch_inj hbranch h with ⟨h1, rfl⟩ | ⟨h1, rfl⟩
-      · exact Or.inl ⟨(l, p), iha h1, rfl, rfl⟩
-      · exact Or.inr ⟨(l, p), ihb h1, rfl, rfl⟩
+    unfold findCollision at hw
+    split at hw <;>
+      · obtain ⟨heq, -⟩ := CollisionWitness.guard_eq_some hw; cases heq
+  | node ta tb iha ihb =>
+    unfold findCollision at hw
+    split at hw
+    · obtain ⟨heq, -⟩ := CollisionWitness.guard_eq_some hw; cases heq
+    · rename_i x₀ xs
+      dsimp only at hw
+      have hpath' : ∀ s ∈ (x₀ :: xs).dropLast, P s := fun s hs =>
+        hpath s (List.dropLast_subset _ hs)
+      split_ifs at hw
+      · exact iha hpath' hw
+      · exact ihb hpath' hw
+      · obtain ⟨heq, -⟩ := CollisionWitness.guard_eq_some hw
+        injection heq with ha' hb' hc' hd'
+        subst ha' hb' hc' hd'
+        have hp₁ := hsp (computeRoot_prop hleaf hbranch l (x₀ :: xs).dropLast)
+          (hpath _ (List.getLast_mem (List.cons_ne_nil x₀ xs)))
+        have hp₂ := hsp (ta.root_prop hleaf hbranch) (tb.root_prop hleaf hbranch)
+        exact ⟨hp₁.1, hp₁.2, hp₂.1, hp₂.2⟩
 
 omit [DecidableEq E] [DecidableEq X] in
 /-- If the recomputed output key matches (same x and parity), the tweaks agree. -/
